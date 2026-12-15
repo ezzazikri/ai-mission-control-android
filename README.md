@@ -6,16 +6,19 @@ bukan dilempar ke browser luar.
 
 ## Fitur
 
-- Sheet per akun di bar atas, bisa digeser horizontal. Pindah sheet hanya
-  menyembunyikan/menampilkan halaman — **tidak reload**, akun pekerja yang
-  tersembunyi tetap hidup dan bisa terus mengerjakan tugas di belakang layar
-  selama aplikasi terbuka.
+- Tampilan Neon Pill tanpa navigasi bawah: navbar satu baris
+  "Mission Control" + tombol titik tiga lingkaran, di bawahnya chip kapsul
+  sheet akun yang bisa digeser horizontal (sheet aktif hijau penuh dengan
+  penanda ●). Pindah sheet hanya menyembunyikan/menampilkan halaman —
+  **tidak reload**, akun pekerja yang tersembunyi tetap hidup dan bisa terus
+  mengerjakan tugas di belakang layar selama aplikasi terbuka.
 - Sesi login terpisah per akun memakai multi-profile AndroidX WebKit
   (`ProfileStore` / `WebViewCompat.setProfile`), jadi 5–6 akun bisa login
   bersamaan tanpa saling menendang.
-- Akun bawaan Muse-1 sampai Muse-5. Tambah akun lewat menu
-  **Control Account** (platform Muse/Claude/ChatGPT, label, peran).
-- Menu titik tiga di kanan atas: Muat Ulang, Logout Akun Ini, Hapus Akun.
+- Akun bawaan Muse-1 sampai Muse-5. Tambah akun lewat chip **+ Akun** di
+  ujung baris sheet (popup platform Muse/Claude/ChatGPT, label, peran).
+- Menu titik tiga di kanan atas: Muat Ulang, Logout Akun Ini, Hapus Akun,
+  Tentang (info aplikasi + status sesi terpisah).
 - Daftar akun tersimpan lokal di HP.
 
 ## Cara instal APK
