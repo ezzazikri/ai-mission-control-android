@@ -61,11 +61,13 @@ class MainActivity : Activity() {
 
         private val COLOR_BG = Color.parseColor("#101613")
         private val COLOR_SURFACE = Color.parseColor("#151D18")
-        private val COLOR_CARD = Color.parseColor("#18211B")
+        private val COLOR_CARD = Color.parseColor("#182219")
         private val COLOR_BORDER = Color.parseColor("#2E4234")
         private val COLOR_TEXT = Color.parseColor("#EEF3EE")
+        private val COLOR_CHIP_TEXT = Color.parseColor("#C7D4C9")
         private val COLOR_MUTED = Color.parseColor("#93A698")
         private val COLOR_ACCENT = Color.parseColor("#35E0A1")
+        private val COLOR_DARK_TEXT = Color.parseColor("#07130C")
         private val COLOR_DANGER = Color.parseColor("#FFB4A2")
     }
 
@@ -104,12 +106,25 @@ class MainActivity : Activity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun roundedBg(fill: Int, stroke: Int): GradientDrawable =
+    private fun roundedBg(fill: Int, stroke: Int, radiusDp: Int = 10): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(10).toFloat()
+            cornerRadius = dp(radiusDp).toFloat()
             setColor(fill)
             setStroke(dp(1), stroke)
+        }
+
+    /** Latar kapsul (sudut penuh) untuk chip sheet akun. */
+    private fun pillBg(fill: Int, stroke: Int, dashed: Boolean = false): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(999).toFloat()
+            setColor(fill)
+            if (dashed) {
+                setStroke(dp(1), stroke, dp(4).toFloat(), dp(3).toFloat())
+            } else {
+                setStroke(dp(1), stroke)
+            }
         }
 
     private fun buildUi() {
@@ -118,15 +133,15 @@ class MainActivity : Activity() {
             setBackgroundColor(COLOR_BG)
         }
 
-        // Bar atas: judul + menu akun aktif.
+        // Navbar atas satu baris: judul kiri, tombol titik tiga lingkaran kanan.
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(COLOR_SURFACE)
-            setPadding(dp(16), dp(10), dp(8), dp(10))
+            setPadding(dp(16), dp(10), dp(12), dp(6))
         }
         topBar.addView(TextView(this).apply {
-            text = "AI Mission Control"
+            text = "Mission Control"
             setTextColor(COLOR_TEXT)
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
@@ -134,8 +149,18 @@ class MainActivity : Activity() {
         })
         topBar.addView(Button(this).apply {
             text = "⋮"
-            setTextColor(COLOR_TEXT)
-            background = roundedBg(Color.TRANSPARENT, Color.TRANSPARENT)
+            setTextColor(COLOR_ACCENT)
+            textSize = 18f
+            setTypeface(typeface, Typeface.BOLD)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), COLOR_BORDER)
+            }
+            minWidth = 0
+            minHeight = 0
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { showAccountMenu(it) }
         })
         root.addView(topBar)
@@ -143,7 +168,7 @@ class MainActivity : Activity() {
         // Chip sheet akun, bisa digeser horizontal.
         chipRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(10))
         }
         chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -170,7 +195,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.WHITE)
         }
         emptyText = TextView(this).apply {
-            text = "Belum ada akun.\nKlik Control Account untuk menambah akun."
+            text = "Belum ada akun.\nTekan + Akun di atas untuk menambah akun."
             setTextColor(COLOR_MUTED)
             gravity = Gravity.CENTER
             setBackgroundColor(COLOR_BG)
@@ -181,28 +206,6 @@ class MainActivity : Activity() {
         webContainer.addView(emptyText)
         root.addView(webContainer)
 
-        // Navigasi bawah: Room Chat / Control Account / Setting.
-        val bottomNav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(COLOR_SURFACE)
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-        }
-        fun navButton(label: String, active: Boolean, action: () -> Unit): Button =
-            Button(this).apply {
-                text = label
-                setTextColor(if (active) COLOR_ACCENT else COLOR_TEXT)
-                background = roundedBg(
-                    if (active) Color.parseColor("#1B2A20") else Color.TRANSPARENT,
-                    if (active) COLOR_BORDER else Color.TRANSPARENT
-                )
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { action() }
-            }
-        bottomNav.addView(navButton("Room Chat", true) { /* sudah di Room Chat */ })
-        bottomNav.addView(navButton("Control Account", false) { showAddAccountDialog() })
-        bottomNav.addView(navButton("Setting", false) { showSettingDialog() })
-        root.addView(bottomNav)
-
         setContentView(root)
     }
 
@@ -211,13 +214,17 @@ class MainActivity : Activity() {
         for (account in accounts) {
             val isActive = account.id == activeId
             val chip = Button(this).apply {
-                text = account.label
-                setTextColor(if (isActive) COLOR_ACCENT else COLOR_TEXT)
-                background = roundedBg(
-                    if (isActive) Color.parseColor("#1B2A20") else COLOR_CARD,
+                text = if (isActive) "● ${account.label}" else account.label
+                setTextColor(if (isActive) COLOR_DARK_TEXT else COLOR_CHIP_TEXT)
+                if (isActive) setTypeface(typeface, Typeface.BOLD)
+                isAllCaps = false
+                background = pillBg(
+                    if (isActive) COLOR_ACCENT else Color.TRANSPARENT,
                     if (isActive) COLOR_ACCENT else COLOR_BORDER
                 )
-                setPadding(dp(16), dp(6), dp(16), dp(6))
+                minWidth = 0
+                minHeight = 0
+                setPadding(dp(16), dp(7), dp(16), dp(7))
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginEnd = dp(8) }
@@ -225,6 +232,21 @@ class MainActivity : Activity() {
             }
             chipRow.addView(chip)
         }
+        // Chip "+ Akun": satu-satunya jalan tambah akun.
+        chipRow.addView(Button(this).apply {
+            text = "+ Akun"
+            setTextColor(COLOR_ACCENT)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = false
+            background = pillBg(Color.TRANSPARENT, COLOR_ACCENT, dashed = true)
+            minWidth = 0
+            minHeight = 0
+            setPadding(dp(16), dp(7), dp(16), dp(7))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            setOnClickListener { showAddAccountDialog() }
+        })
         emptyText.visibility = if (accounts.isEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -363,25 +385,27 @@ class MainActivity : Activity() {
 
     private fun showAccountMenu(anchor: View) {
         val account = accounts.firstOrNull { it.id == activeId }
-        if (account == null) {
-            Toast.makeText(this, "Belum ada akun aktif", Toast.LENGTH_SHORT).show()
-            return
-        }
         PopupMenu(this, anchor).apply {
-            menu.add("Muat Ulang")
-            menu.add("Logout Akun Ini")
-            menu.add("Hapus Akun")
+            menu.add("Muat Ulang").isEnabled = account != null
+            menu.add("Logout Akun Ini").isEnabled = account != null
+            menu.add("Hapus Akun").isEnabled = account != null
+            menu.add("Tentang")
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
-                    "Muat Ulang" -> webViews[account.id]?.reload()
-                    "Logout Akun Ini" -> confirmDialog(
-                        "Logout akun ini",
-                        "Logout total ${account.label}? Sesi dan data lokal akun ini dihapus."
-                    ) { logoutAccount(account) }
-                    "Hapus Akun" -> confirmDialog(
-                        "Hapus akun",
-                        "Hapus sheet ${account.label} beserta data loginnya dari Mission Control?"
-                    ) { deleteAccount(account) }
+                    "Muat Ulang" -> account?.let { webViews[it.id]?.reload() }
+                    "Logout Akun Ini" -> account?.let {
+                        confirmDialog(
+                            "Logout akun ini",
+                            "Logout total ${it.label}? Sesi dan data lokal akun ini dihapus."
+                        ) { logoutAccount(it) }
+                    }
+                    "Hapus Akun" -> account?.let {
+                        confirmDialog(
+                            "Hapus akun",
+                            "Hapus sheet ${it.label} beserta data loginnya dari Mission Control?"
+                        ) { deleteAccount(it) }
+                    }
+                    "Tentang" -> showAboutDialog()
                 }
                 true
             }
@@ -466,45 +490,118 @@ class MainActivity : Activity() {
 
     private fun showAddAccountDialog() {
         val platforms = PLATFORM_URLS.keys.toList()
+
+        fun fieldLabel(text: String) = TextView(this).apply {
+            this.text = text
+            setTextColor(COLOR_MUTED)
+            textSize = 12f
+            setPadding(0, dp(10), 0, dp(4))
+        }
+
         val platformSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@MainActivity, android.R.layout.simple_spinner_dropdown_item, platforms
-            )
+            adapter = object : ArrayAdapter<String>(
+                this@MainActivity, android.R.layout.simple_spinner_item, platforms
+            ) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    return (super.getView(position, convertView, parent) as TextView).apply {
+                        setTextColor(COLOR_TEXT)
+                    }
+                }
+
+                override fun getDropDownView(
+                    position: Int, convertView: View?, parent: ViewGroup
+                ): View {
+                    return (super.getDropDownView(position, convertView, parent) as TextView).apply {
+                        setTextColor(COLOR_TEXT)
+                        setBackgroundColor(COLOR_CARD)
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                    }
+                }
+            }.apply {
+                setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+            }
+            background = roundedBg(COLOR_BG, COLOR_BORDER)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
         val labelInput = EditText(this).apply {
             hint = "Contoh: Muse-6"
             setText("Muse-" + (accounts.count { it.platform == "Muse" } + 1))
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            background = roundedBg(COLOR_BG, COLOR_BORDER)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
         }
-        val roleInput = EditText(this).apply { hint = "Contoh: Coding" }
+        val roleInput = EditText(this).apply {
+            hint = "Contoh: Coding"
+            setTextColor(COLOR_TEXT)
+            setHintTextColor(COLOR_MUTED)
+            background = roundedBg(COLOR_BG, COLOR_BORDER)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
 
-        val form = LinearLayout(this).apply {
+        val cancelButton = Button(this).apply {
+            text = "Batal"
+            setTextColor(COLOR_CHIP_TEXT)
+            isAllCaps = false
+            background = roundedBg(Color.TRANSPARENT, COLOR_BORDER)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginEnd = dp(8) }
+        }
+        val addButton = Button(this).apply {
+            text = "Tambah"
+            setTextColor(COLOR_DARK_TEXT)
+            setTypeface(typeface, Typeface.BOLD)
+            isAllCaps = false
+            background = roundedBg(COLOR_ACCENT, COLOR_ACCENT)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(8))
-            addView(TextView(this@MainActivity).apply { text = "Platform" })
+            background = roundedBg(COLOR_CARD, COLOR_BORDER, radiusDp = 16)
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            addView(TextView(this@MainActivity).apply {
+                text = "Tambah Akun"
+                setTextColor(COLOR_TEXT)
+                textSize = 17f
+                setTypeface(typeface, Typeface.BOLD)
+            })
+            addView(fieldLabel("Platform"))
             addView(platformSpinner)
-            addView(TextView(this@MainActivity).apply { text = "Label akun" })
+            addView(fieldLabel("Label akun"))
             addView(labelInput)
-            addView(TextView(this@MainActivity).apply { text = "Peran" })
+            addView(fieldLabel("Peran"))
             addView(roleInput)
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, dp(16), 0, 0)
+                addView(cancelButton)
+                addView(addButton)
+            })
         }
 
-        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Tambah akun")
-            .setView(ScrollView(this).apply { addView(form) })
-            .setNegativeButton("Batal", null)
-            .setPositiveButton("Tambah & Login") { _, _ ->
-                val platform = platforms[platformSpinner.selectedItemPosition]
-                val label = labelInput.text.toString().trim().ifBlank { platform }
-                val role = roleInput.text.toString().trim()
-                val id = platform.lowercase() + "-" + System.currentTimeMillis().toString(36)
-                accounts.add(Account(id, platform, label, role))
-                saveAccounts()
-                showAccount(id)
-            }
-            .show()
+        val dialog = AlertDialog.Builder(this)
+            .setView(ScrollView(this).apply {
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                addView(card)
+            })
+            .create()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        cancelButton.setOnClickListener { dialog.dismiss() }
+        addButton.setOnClickListener {
+            val platform = platforms[platformSpinner.selectedItemPosition]
+            val label = labelInput.text.toString().trim().ifBlank { platform }
+            val role = roleInput.text.toString().trim()
+            val id = platform.lowercase() + "-" + System.currentTimeMillis().toString(36)
+            accounts.add(Account(id, platform, label, role))
+            saveAccounts()
+            dialog.dismiss()
+            showAccount(id)
+        }
+        dialog.show()
     }
 
-    private fun showSettingDialog() {
+    private fun showAboutDialog() {
         val profileStatus = if (multiProfileSupported) {
             "Sesi terpisah per akun: AKTIF (multi-profile WebView didukung perangkat ini)."
         } else {
@@ -513,13 +610,14 @@ class MainActivity : Activity() {
                 "Perbarui Android System WebView / Chrome di Play Store lalu buka lagi aplikasi ini."
         }
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-            .setTitle("Setting")
+            .setTitle("Tentang Mission Control")
             .setMessage(
-                "$profileStatus\n\n" +
+                "Kontrol banyak akun Muse, Claude, dan ChatGPT dari satu aplikasi. " +
+                    "Login dan chat di dalam Room Chat, pindah sheet tidak reload, " +
+                    "akun pekerja tetap hidup di belakang layar.\n\n" +
+                    "$profileStatus\n\n" +
                     "Akun tersimpan: ${accounts.size}\n" +
-                    "Versi aplikasi: 1.0.0\n\n" +
-                    "Setting keamanan dashboard ada di hurrypotter.ai.id. " +
-                    "Aplikasi ini khusus Room Chat per akun."
+                    "Versi aplikasi: 1.1"
             )
             .setPositiveButton("OK", null)
             .show()
