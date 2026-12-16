@@ -68,7 +68,9 @@ class MainActivity : Activity() {
         private val PLATFORM_URLS = mapOf(
             "Muse" to "https://muse.ai",
             "Claude" to "https://claude.ai",
-            "ChatGPT" to "https://chatgpt.com"
+            "ChatGPT" to "https://chatgpt.com",
+            "DeepSeek" to "https://chat.deepseek.com",
+            "Gemini" to "https://gemini.google.com"
         )
         private const val PREFS = "mission_control"
         private const val KEY_ACCOUNTS = "accounts_json"
