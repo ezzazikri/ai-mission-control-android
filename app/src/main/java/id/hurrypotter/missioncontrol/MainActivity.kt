@@ -132,7 +132,8 @@ class MainActivity : Activity() {
                     "return JSON.stringify({busy:busy,len:(document.body&&document.body.innerText||'').length});})()"
                 ) { result ->
                     try {
-                        val obj = JSONObject(result?.trim('"')?.replace("\\"", """) ?: return@evaluateJavascript)
+                        val decoded = org.json.JSONTokener(result ?: return@evaluateJavascript).nextValue() as? String ?: return@evaluateJavascript
+                        val obj = JSONObject(decoded)
                         val busy = obj.optBoolean("busy")
                         val len = obj.optInt("len")
                         val state = doneStates.getOrPut(id) { DoneState() }
