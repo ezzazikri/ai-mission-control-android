@@ -10,6 +10,10 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.os.Message
 import android.view.Gravity
 import android.view.View
@@ -61,7 +65,9 @@ class MainActivity : Activity() {
         var platform: String,
         var label: String,
         var role: String,
-        var email: String = ""
+        var email: String = "",
+        var pinned: Boolean = false,
+        var lastUrl: String = ""
     )
 
     companion object {
@@ -79,6 +85,7 @@ class MainActivity : Activity() {
         private const val KEY_WARNED_NO_PROFILE = "warned_no_multiprofile"
         private const val KEY_API_KEY = "inbox_api_key"
         private const val KEY_DOMAIN = "inbox_domain"
+        private const val KEY_SLEEP_MINUTES = "sleep_minutes"
         private const val INBOX_BASE = "https://inbox.hurrypotter.ai.id"
         private val FALLBACK_DOMAINS = listOf("hurrypotter.ai.id", "autodc.web.id")
 
@@ -100,6 +107,24 @@ class MainActivity : Activity() {
 
     /** WebView per akun; dibuat sekali, lalu hide/show. */
     private val webViews = mutableMapOf<String, WebView>()
+    private val lastUsed = mutableMapOf<String, Long>()
+    private var searchQuery = ""
+    private var sleepMinutes = 30
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private val autoSleepRunnable = object : Runnable {
+        override fun run() {
+            if (sleepMinutes > 0) {
+                val limit = sleepMinutes * 60_000L
+                val now = System.currentTimeMillis()
+                for (account in accounts.toList()) {
+                    if (account.id == activeId) continue
+                    if (!webViews.containsKey(account.id)) continue
+                    if (now - (lastUsed[account.id] ?: 0L) > limit) sleepAccount(account)
+                }
+            }
+            sleepHandler.postDelayed(this, 60_000L)
+        }
+    }
 
     private lateinit var chipRow: LinearLayout
     private lateinit var chipScroll: HorizontalScrollView
@@ -151,7 +176,9 @@ class MainActivity : Activity() {
         processPendingProfileDeletes()
 
         loadAccounts()
+        sleepMinutes = prefs.getInt(KEY_SLEEP_MINUTES, 30)
         buildUi()
+        sleepHandler.postDelayed(autoSleepRunnable, 60_000L)
         renderChips()
         renderSidebar()
         activeId?.let { showAccount(it) }
@@ -428,6 +455,47 @@ class MainActivity : Activity() {
 
         panel.addView(fieldLabel("Akun"))
 
+        panel.addView(styledInput("Cari akun...").apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    searchQuery = s?.toString()?.trim()?.lowercase() ?: ""
+                    renderSidebar()
+                }
+                override fun afterTextChanged(s: Editable?) {}
+            })
+        })
+        val sleepOptions = listOf(0, 15, 30, 60)
+        panel.addView(styledSpinner(sleepOptions.map {
+            if (it == 0) "Tidur otomatis: mati" else "Tidur otomatis: $it menit"
+        }).apply {
+            setSelection(sleepOptions.indexOf(sleepMinutes).coerceAtLeast(0))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    sleepMinutes = sleepOptions[pos]
+                    prefs.edit().putInt(KEY_SLEEP_MINUTES, sleepMinutes).apply()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+        })
+        panel.addView(outlineButton("Tidurkan semua kecuali aktif") {
+            for (account in accounts.toList()) {
+                if (account.id != activeId) sleepAccount(account)
+            }
+            renderSidebar()
+            renderChips()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        })
+
         sidebarAccountList = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
         }
@@ -457,7 +525,10 @@ class MainActivity : Activity() {
         styleNav(navEmailButton, currentView == "email")
 
         sidebarAccountList.removeAllViews()
-        for (account in accounts) {
+        for (account in sortedAccounts().filter {
+            searchQuery.isBlank() ||
+                "${it.label} ${it.platform} ${it.role} ${it.email}".lowercase().contains(searchQuery)
+        }) {
             val isActive = account.id == activeId
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -476,6 +547,10 @@ class MainActivity : Activity() {
                     showAccount(account.id)
                     closeSidebar()
                 }
+                setOnLongClickListener {
+                    showMoveAccountDialog(account)
+                    true
+                }
             }
             val texts = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -484,18 +559,52 @@ class MainActivity : Activity() {
                 )
             }
             texts.addView(TextView(this).apply {
-                text = if (isActive) "● ${account.label}" else account.label
+                val awakeMark = if (webViews.containsKey(account.id)) "●" else "○"
+                text = "$awakeMark ${account.label}"
                 setTextColor(if (isActive) COLOR_ACCENT else COLOR_TEXT)
                 if (isActive) setTypeface(typeface, Typeface.BOLD)
                 textSize = 15f
             })
             texts.addView(TextView(this).apply {
-                text = if (account.role.isBlank()) account.platform
+                val base = if (account.role.isBlank()) account.platform
                 else "${account.platform} · ${account.role}"
+                text = if (webViews.containsKey(account.id)) base else "$base · tidur"
                 setTextColor(COLOR_MUTED)
                 textSize = 12f
             })
             row.addView(texts)
+            fun miniButton(symbol: String, active: Boolean, action: () -> Unit) = Button(this).apply {
+                text = symbol
+                setTextColor(if (active) COLOR_ACCENT else COLOR_MUTED)
+                textSize = 14f
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(1), if (active) COLOR_ACCENT else COLOR_BORDER)
+                }
+                minWidth = 0
+                minHeight = 0
+                setPadding(0, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(4) }
+                setOnClickListener { action() }
+            }
+            row.addView(miniButton("📌", account.pinned) {
+                account.pinned = !account.pinned
+                saveAccounts()
+                renderSidebar()
+                renderChips()
+            })
+            row.addView(miniButton("↻", false) { restartAccount(account) })
+            row.addView(miniButton("⏻", webViews.containsKey(account.id)) {
+                if (webViews.containsKey(account.id)) {
+                    sleepAccount(account)
+                    renderSidebar()
+                    renderChips()
+                } else {
+                    showAccount(account.id)
+                    closeSidebar()
+                }
+            })
             row.addView(Button(this).apply {
                 text = "✎"
                 setTextColor(COLOR_ACCENT)
@@ -557,10 +666,11 @@ class MainActivity : Activity() {
 
     private fun renderChips() {
         chipRow.removeAllViews()
-        for (account in accounts) {
+        for (account in sortedAccounts()) {
             val isActive = account.id == activeId
             val chip = Button(this).apply {
-                text = if (isActive) "● ${account.label}" else account.label
+                val awakeMark = if (webViews.containsKey(account.id)) "●" else "○"
+                text = "$awakeMark ${account.label}"
                 setTextColor(if (isActive) COLOR_DARK_TEXT else COLOR_CHIP_TEXT)
                 if (isActive) setTypeface(typeface, Typeface.BOLD)
                 isAllCaps = false
@@ -593,7 +703,8 @@ class MainActivity : Activity() {
             )
             setOnClickListener { showAddAccountDialog() }
         })
-        emptyText.visibility = if (accounts.isEmpty()) View.VISIBLE else View.GONE
+        val activeAsleep = activeId != null && !webViews.containsKey(activeId)
+        emptyText.visibility = if (accounts.isEmpty() || activeAsleep) View.VISIBLE else View.GONE
     }
 
     // ------------------------------------------------------------- Akun
@@ -613,7 +724,8 @@ class MainActivity : Activity() {
                 Account(
                     o.getString("id"), o.getString("platform"),
                     o.getString("label"), o.optString("role"),
-                    o.optString("email")
+                    o.optString("email"), o.optBoolean("pinned"),
+                    o.optString("lastUrl")
                 )
             }
         }
@@ -628,6 +740,7 @@ class MainActivity : Activity() {
             arr.put(JSONObject().apply {
                 put("id", a.id); put("platform", a.platform)
                 put("label", a.label); put("role", a.role); put("email", a.email)
+                put("pinned", a.pinned); put("lastUrl", a.lastUrl)
             })
         }
         prefs.edit()
@@ -638,10 +751,53 @@ class MainActivity : Activity() {
 
     private fun profileName(accountId: String): String = "mc-$accountId"
 
+    /** Akun ter-pin di atas; urutan manual dipertahankan di tiap grup.
+     *  Pin hanya soal posisi: akun ter-pin tetap tidur otomatis. */
+    private fun sortedAccounts(): List<Account> =
+        accounts.filter { it.pinned } + accounts.filter { !it.pinned }
+
+    /** Tidurkan akun: catat halaman terakhir, tutup WebView-nya supaya
+     *  RAM/CPU bebas. Sesi login tetap tersimpan di profile-nya. */
+    private fun sleepAccount(account: Account) {
+        val webView = webViews[account.id] ?: return
+        webView.url?.let { if (it.startsWith("https://")) account.lastUrl = it }
+        destroyWebView(account.id)
+        saveAccounts()
+        if (account.id == activeId) {
+            emptyText.text = "Sheet ${account.label} sedang tidur.\nKetuk nama akunnya untuk membangunkan."
+            emptyText.visibility = View.VISIBLE
+        }
+    }
+
+    private fun restartAccount(account: Account) {
+        sleepAccount(account)
+        if (account.id == activeId) showAccount(account.id)
+        renderSidebar()
+        renderChips()
+    }
+
+    /** Pindah posisi sheet, mis. dari sheet 3 ke sheet 1 (tekan lama barisnya). */
+    private fun showMoveAccountDialog(account: Account) {
+        val positions = accounts.indices.map { "Posisi ${it + 1}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pindah ${account.label} ke...")
+            .setItems(positions) { _, which ->
+                accounts.remove(account)
+                accounts.add(which.coerceIn(0, accounts.size), account)
+                saveAccounts()
+                renderSidebar()
+                renderChips()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
     /** Tampilkan sheet akun: buat WebView-nya sekali, sesudah itu hide/show saja. */
     private fun showAccount(id: String) {
         val account = accounts.firstOrNull { it.id == id } ?: return
         activeId = id
+        lastUsed[id] = System.currentTimeMillis()
+        emptyText.visibility = View.GONE
         saveAccounts()
         renderChips()
         renderSidebar()
@@ -720,7 +876,8 @@ class MainActivity : Activity() {
         )
         webView.visibility = View.GONE
         webContainer.addView(webView)
-        webView.loadUrl(PLATFORM_URLS[account.platform] ?: PLATFORM_URLS.getValue("Muse"))
+        val restore = account.lastUrl.takeIf { it.startsWith("https://") }
+        webView.loadUrl(restore ?: PLATFORM_URLS[account.platform] ?: PLATFORM_URLS.getValue("Muse"))
         return webView
     }
 
@@ -738,6 +895,9 @@ class MainActivity : Activity() {
         val account = activeAccount()
         PopupMenu(this, anchor).apply {
             menu.add("Edit Sheet").isEnabled = account != null
+            menu.add(if (account != null && webViews.containsKey(account.id)) "Tidurkan Sheet" else "Bangunkan Sheet")
+                .isEnabled = account != null
+            menu.add("Restart Sheet").isEnabled = account != null
             menu.add("Muat Ulang").isEnabled = account != null
             menu.add("Logout Akun Ini").isEnabled = account != null
             menu.add("Hapus Akun").isEnabled = account != null
@@ -745,6 +905,9 @@ class MainActivity : Activity() {
             setOnMenuItemClickListener { item ->
                 when (item.title.toString()) {
                     "Edit Sheet" -> account?.let { showEditAccountDialog(it) }
+                    "Tidurkan Sheet" -> account?.let { sleepAccount(it); renderSidebar(); renderChips() }
+                    "Bangunkan Sheet" -> account?.let { showAccount(it.id) }
+                    "Restart Sheet" -> account?.let { restartAccount(it) }
                     "Muat Ulang" -> account?.let { webViews[it.id]?.reload() }
                     "Logout Akun Ini" -> account?.let {
                         confirmDialog(
