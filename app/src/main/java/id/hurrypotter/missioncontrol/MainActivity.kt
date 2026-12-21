@@ -111,6 +111,63 @@ class MainActivity : Activity() {
     private var searchQuery = ""
     private var sleepMinutes = 30
     private val sleepHandler = Handler(Looper.getMainLooper())
+    // Deteksi agent selesai menjawab: polling keadaan halaman tiap akun hidup.
+    private data class DoneState(
+        var wasBusy: Boolean = false,
+        var busyStartLen: Int = 0,
+        var lastLen: Int = 0,
+        var lastChange: Long = System.currentTimeMillis(),
+        var grew: Boolean = false
+    )
+    private val doneStates = mutableMapOf<String, DoneState>()
+    private val doneUnread = mutableSetOf<String>()
+    private val doneHandler = Handler(Looper.getMainLooper())
+    private val doneRunnable = object : Runnable {
+        override fun run() {
+            for ((id, webView) in webViews.toMap()) {
+                val account = accounts.firstOrNull { it.id == id } ?: continue
+                webView.evaluateJavascript(
+                    "(function(){var els=document.querySelectorAll('button[aria-label*=\"stop\" i],[data-testid*=\"stop\" i],button[aria-label*=\"berhenti\" i]');" +
+                    "var busy=false;for(var i=0;i<els.length;i++){if(els[i].offsetParent!==null||els[i].getClientRects().length>0){busy=true;break;}}" +
+                    "return JSON.stringify({busy:busy,len:(document.body&&document.body.innerText||'').length});})()"
+                ) { result ->
+                    try {
+                        val obj = JSONObject(result?.trim('"')?.replace("\\"", """) ?: return@evaluateJavascript)
+                        val busy = obj.optBoolean("busy")
+                        val len = obj.optInt("len")
+                        val state = doneStates.getOrPut(id) { DoneState() }
+                        val now = System.currentTimeMillis()
+                        if (busy && !state.wasBusy) state.busyStartLen = len
+                        if (state.wasBusy && !busy && len > state.busyStartLen + 20) {
+                            notifyAgentDone(account)
+                            state.grew = false
+                        }
+                        if (len > state.lastLen + 200) {
+                            state.grew = true
+                            state.lastChange = now
+                        }
+                        if (state.grew && !busy && now - state.lastChange > 8000) {
+                            notifyAgentDone(account)
+                            state.grew = false
+                        }
+                        state.lastLen = len
+                        state.wasBusy = busy
+                    } catch (e: Exception) { /* halaman belum siap */ }
+                }
+            }
+            doneHandler.postDelayed(this, 3000L)
+        }
+    }
+
+    /** Tanpa popup: tandai sheet dengan lampu biru sampai dibuka. */
+    private fun notifyAgentDone(account: Account) {
+        if (account.id == activeId && currentView == "room") return
+        if (doneUnread.add(account.id)) {
+            renderSidebar()
+            renderChips()
+        }
+    }
+
     private val autoSleepRunnable = object : Runnable {
         override fun run() {
             if (sleepMinutes > 0) {
@@ -179,6 +236,7 @@ class MainActivity : Activity() {
         sleepMinutes = prefs.getInt(KEY_SLEEP_MINUTES, 30)
         buildUi()
         sleepHandler.postDelayed(autoSleepRunnable, 60_000L)
+        doneHandler.postDelayed(doneRunnable, 3000L)
         renderChips()
         renderSidebar()
         activeId?.let { showAccount(it) }
@@ -559,9 +617,20 @@ class MainActivity : Activity() {
                 )
             }
             texts.addView(TextView(this).apply {
-                val awakeMark = if (webViews.containsKey(account.id)) "●" else "○"
+                val awakeMark = when {
+                    account.id == activeId -> "●"
+                    doneUnread.contains(account.id) -> "●"
+                    webViews.containsKey(account.id) -> "●"
+                    else -> "○"
+                }
                 text = "$awakeMark ${account.label}"
-                setTextColor(if (isActive) COLOR_ACCENT else COLOR_TEXT)
+                setTextColor(
+                    when {
+                        isActive -> COLOR_ACCENT
+                        doneUnread.contains(account.id) -> Color.parseColor("#3B82F6")
+                        else -> COLOR_TEXT
+                    }
+                )
                 if (isActive) setTypeface(typeface, Typeface.BOLD)
                 textSize = 15f
             })
@@ -669,9 +738,15 @@ class MainActivity : Activity() {
         for (account in sortedAccounts()) {
             val isActive = account.id == activeId
             val chip = Button(this).apply {
-                val awakeMark = if (webViews.containsKey(account.id)) "●" else "○"
+                val awakeMark = if (webViews.containsKey(account.id) || doneUnread.contains(account.id)) "●" else "○"
                 text = "$awakeMark ${account.label}"
-                setTextColor(if (isActive) COLOR_DARK_TEXT else COLOR_CHIP_TEXT)
+                setTextColor(
+                    when {
+                        isActive -> COLOR_DARK_TEXT
+                        doneUnread.contains(account.id) -> Color.parseColor("#3B82F6")
+                        else -> COLOR_CHIP_TEXT
+                    }
+                )
                 if (isActive) setTypeface(typeface, Typeface.BOLD)
                 isAllCaps = false
                 background = pillBg(
@@ -796,6 +871,7 @@ class MainActivity : Activity() {
     private fun showAccount(id: String) {
         val account = accounts.firstOrNull { it.id == id } ?: return
         activeId = id
+        doneUnread.remove(id)
         lastUsed[id] = System.currentTimeMillis()
         emptyText.visibility = View.GONE
         saveAccounts()
